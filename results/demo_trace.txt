@@ -41,3 +41,56 @@ With proxy: S3 recovered and returned 'new-pass-2026'
 [S3] State Updated to (1, 1, 0) | Read R1 Executed -> Returns 'v2'
 [CLIENT] Read-Your-Writes Guarantee Preserved! Client V_read = (1, 1, 0)
 After two writes labelled W1: S3 returns 'v2', clock=[1, 1, 0]
+
+5. Multi-Hop Causal Chain (S1 -> S2 -> Blank S3)
+[CLIENT] Write W1 (doc = 'draft') -> Sent to Server S1
+[S1] Write ACK | Client V_write updated to (1, 0, 0)
+[CLIENT] Write W2 (doc = 'review') -> Sent to Server S2
+[S2] Write ACK | Client V_write updated to (1, 1, 0)
+[SYSTEM] Routing Client Read R1 to Server S3... S3 Clock = (0, 0, 0)
+[PROXY] Validation Failed! S3 Clock (0,0,0) does not cover Client V_write (1,1,0)
+[PROXY] Fetching missing Write Set W1@S1#1, W2@S2#1 from S1, S2 -> Applying to S3...
+[S3] State Updated to (1, 1, 0) | Read R1 Executed -> Returns 'review'
+[CLIENT] Read-Your-Writes Guarantee Preserved! Client V_read = (1, 1, 0)
+S3 synced: value='review', clock=(1, 1, 0)
+
+6. Writes-Follow-Reads (Read on S1, Reply on S2)
+[CLIENT] Write W1 (post = 'Hello') -> Sent to Server S1
+[S1] Write ACK | Client V_write updated to (1, 0, 0)
+[SYSTEM] Routing Client Read R_POST to Server S1... S1 Clock = (1, 0, 0)
+[S1] Validation OK | Read R_POST Executed -> Returns 'Hello' | Client V_read = (1, 0, 0)
+bob before W2: v_read=(1, 0, 0), v_write=(0, 0, 0) (enforce_wfr=True)
+[CLIENT] Write W2 (post = 'Reply') -> Sent to Server S2
+[PROXY] Fetching missing Write Set W1@S1#1 from S1 -> Applying to S2...
+[S2] Write ACK | Client V_write updated to (1, 1, 0)
+S2 log=['W1', 'W2'], clock=(1, 1, 0)
+
+7. Concurrent Independent Writes Convergence
+Order (W_A, W_B): 'b@ptit', clock=(1, 1, 0)
+Order (W_B, W_A): 'b@ptit', clock=(1, 1, 0) | replay applied=False
+
+8. Out-of-Order Write Dependency Guard
+Rejected W2 (1, 1, 0): Missing dependencies for W2: [1, 0, 0] | S3 clock=(0, 0, 0)
+
+9. Monotonic Writes Across S1 -> S2 -> S3
+[CLIENT] Write W1 (step = '1') -> Sent to Server S1
+[S1] Write ACK | Client V_write updated to (1, 0, 0)
+[CLIENT] Write W2 (step = '2') -> Sent to Server S2
+[PROXY] Fetching missing Write Set W1@S1#1 from S1 -> Applying to S2...
+[S2] Write ACK | Client V_write updated to (1, 1, 0)
+[CLIENT] Write W3 (step = '3') -> Sent to Server S3
+[PROXY] Fetching missing Write Set W1@S1#1, W2@S2#1 from S1, S2 -> Applying to S3...
+[S3] Write ACK | Client V_write updated to (1, 1, 1)
+[SYSTEM] Routing Client Read R_FINAL to Server S1... S1 Clock = (1, 0, 0)
+[PROXY] Validation Failed! S1 Clock (1,0,0) does not cover Client V_write (1,1,1)
+[PROXY] Fetching missing Write Set W2@S2#1, W3@S3#1 from S2, S3 -> Applying to S1...
+[S1] State Updated to (1, 1, 1) | Read R_FINAL Executed -> Returns '3'
+[CLIENT] Read-Your-Writes Guarantee Preserved! Client V_read = (1, 1, 1)
+Read back on S1: '3', clock=(1, 1, 1)
+
+10. Missing Write Sets Unavailable on Peers
+[CLIENT] Write W1 (secret = 'v1') -> Sent to Server S1
+[S1] Write ACK | Client V_write updated to (1, 0, 0)
+[SYSTEM] Routing Client Read R_FAIL to Server S2... S2 Clock = (0, 0, 0)
+[PROXY] Validation Failed! S2 Clock (0,0,0) does not cover Client V_write (1,0,0)
+Proxy error: Cannot satisfy Read-Your-Writes for R_FAIL: missing write sets unavailable on peers

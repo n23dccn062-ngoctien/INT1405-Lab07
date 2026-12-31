@@ -108,12 +108,12 @@ Với hai vector `v_read` và `v_write` dài 3 phần tử ứng với `S1`, `S2
 ```text
 INT1405-Lab07/
 ├── session_proxy.py         # ReplicaCluster, ReplicaServer, SessionProxy và logic vector
-├── demo.py                  # Chạy bốn tình huống đổi replica và đồng bộ bù
+├── demo.py                  # Chạy 10 kịch bản đổi replica, WFR và đồng bộ bù
 ├── test_lab07.py            # 11 kiểm thử logic vector, proxy và chuỗi đồng bộ
 ├── results/
 │   ├── demo_trace.txt       # Nhật ký chạy demo.py
 │   └── unit_tests.txt       # Nhật ký chạy 11 kiểm thử
-├── screenshots/             # 4 ảnh chụp kết quả trong terminal
+├── screenshots/             # 6 ảnh chụp kết quả trong terminal
 ├── Cau_hoi_lecture07.pdf    # Bài làm câu hỏi cuối Lecture 07
 ├── .github/workflows/macos.yml
 └── README.md
@@ -159,6 +159,22 @@ Mỗi replica chỉ áp dụng bản ghi khi đã có đủ tiền nhiệm. Vớ
 ![Hai lần ghi cùng nhãn ở hai replica](screenshots/04_repeated_labels.png)
 
 Các ảnh chụp terminal hiển thị từng đoạn của [nhật ký demo](results/demo_trace.txt) và [nhật ký kiểm thử](results/unit_tests.txt).
+
+### Chuỗi nhân quả nhiều bước, Writes-Follow-Reads và hội tụ ghi độc lập
+
+- **Chuỗi nhân quả `S1 -> S2 -> S3`:** client ghi `W1` ở `S1`, `W2` ở `S2` rồi đọc trên `S3` rỗng; proxy kéo đủ `W1@S1#1, W2@S2#1`, trả về `'review'` và nâng `S3` lên `(1, 1, 0)`.
+- **Writes-Follow-Reads (`enforce_wfr=True`):** `bob` đọc `W1` ở `S1` (`v_read=(1, 0, 0), v_write=(0, 0, 0)`) rồi ghi phản hồi `W2` trên `S2`; proxy đồng bộ `W1` sang `S2` trước khi ghi `W2` nên log `S2` giữ thứ tự `['W1', 'W2']`.
+- **Hai ghi độc lập cùng khóa:** áp dụng `(W_A, W_B)` hay `(W_B, W_A)` đều hội tụ về `'b@ptit'` với clock `(1, 1, 0)`, phát lại `W_A` trả `applied=False`.
+
+![Chuỗi nhân quả, Writes-Follow-Reads và hội tụ ghi](screenshots/05_causal_and_wfr.png)
+
+### Monotonic Writes và các trường hợp lỗi phụ thuộc
+
+- **Chặn bản ghi thiếu tiền nhiệm:** gọi `apply_write_op(W2)` trực tiếp trên `S3` rỗng bị từ chối với `Missing dependencies for W2: [1, 0, 0]`, clock giữ nguyên `(0, 0, 0)`.
+- **Monotonic Writes qua `S1 -> S2 -> S3`:** ghi lần lượt `W1@S1`, `W2@S2`, `W3@S3` không qua đồng bộ nền rồi đọc lại trên `S1`; proxy kéo `W2, W3` về `S1` và trả `'3'` ở clock `(1, 1, 1)`.
+- **Không còn peer giữ đủ write set:** giả lập xóa `write_log` của `S1`, khi client đọc trên `S2` proxy ném `RuntimeError` báo không tìm thấy dữ liệu bù trên các peer.
+
+![Monotonic Writes và lỗi phụ thuộc](screenshots/06_monotonic_and_errors.png)
 
 ### Kết quả unittest
 
