@@ -1,0 +1,12 @@
+test_missing_write_sets_raises_runtime_error (test_lab07.SessionProxyTest.test_missing_write_sets_raises_runtime_error) ... ok
+test_monotonic_reads_across_replicas (test_lab07.SessionProxyTest.test_monotonic_reads_across_replicas) ... ok
+test_multi_hop_causal_chain_sync (test_lab07.SessionProxyTest.test_multi_hop_causal_chain_sync) ... ok
+test_read_your_writes_recovery (test_lab07.SessionProxyTest.test_read_your_writes_recovery) ... ok
+test_without_proxy_allows_stale_read (test_lab07.SessionProxyTest.test_without_proxy_allows_stale_read) ... ok
+test_writes_follow_reads_enforcement (test_lab07.SessionProxyTest.test_writes_follow_reads_enforcement) ... ok
+test_vec_ge_and_max (test_lab07.SessionVectorMathTest.test_vec_ge_and_max) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.003s
+
+OK
