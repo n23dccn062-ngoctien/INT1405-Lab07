@@ -43,19 +43,20 @@ class ReplicaServer:
         self.name = f"S{server_id}"
         self.clock = [0] * num_servers
         self.store = {}
+        self.key_order = {}
         self.write_log = []
 
     def execute_write(self, key, value, wid="W"):
-        self.clock[self.idx] += 1
+        timestamp = self.clock.copy()
+        timestamp[self.idx] += 1
         op = WriteOp(
             wid=wid,
             origin=self.idx,
-            vector=tuple(self.clock),
+            vector=tuple(timestamp),
             key=key,
             value=value,
         )
-        self.store[key] = value
-        self.write_log.append(op)
+        self.apply_write_op(op)
         return value, list(self.clock), op
 
     def execute_read(self, key):
@@ -65,10 +66,18 @@ class ReplicaServer:
         """Áp dụng một WriteOp còn thiếu (idempotent) và hợp nhất đồng hồ vector."""
         if self.clock[op.origin] >= op.vector[op.origin]:
             return False
-        self.store[op.key] = op.value
+        dependencies = list(op.vector)
+        dependencies[op.origin] -= 1
+        if not vec_ge(self.clock, dependencies):
+            raise ValueError(f"Missing dependencies for {op.wid}: {dependencies}")
+
+        # Tổng vector tăng dọc chuỗi nhân quả. Mã replica gốc phân xử khi bằng nhau.
+        order = (sum(op.vector), op.origin)
+        if op.key not in self.key_order or order > self.key_order[op.key]:
+            self.store[op.key] = op.value
+            self.key_order[op.key] = order
         self.clock = vec_max(self.clock, op.vector)
-        if op not in self.write_log:
-            self.write_log.append(op)
+        self.write_log.append(op)
         return True
 
 
@@ -107,8 +116,10 @@ class SessionProxy:
         """Gửi yêu cầu ghi qua proxy và cập nhật V_write."""
         server = self.cluster.get_server(target)
         self.log(f"[CLIENT] Write {wid} ({key} = {value!r}) -> Sent to Server {server.name}")
-        if enforce_wfr and not vec_ge(server.clock, self.v_read):
-            self._sync_server(server, self.v_read, "Writes-Follow-Reads", label=wid)
+        required = vec_max(self.v_write, self.v_read) if enforce_wfr else self.v_write
+        if not vec_ge(server.clock, required):
+            guarantee = "Writes-Follow-Reads" if enforce_wfr else "Monotonic Writes"
+            self._sync_server(server, required, guarantee, label=wid)
         _, server_clock, op = server.execute_write(key, value, wid=wid)
         self.v_write = vec_max(self.v_write, server_clock)
         self.log(f"[{server.name}] Write ACK | Client V_write updated to {fmt_vec(self.v_write)}")
@@ -143,7 +154,7 @@ class SessionProxy:
 
             self.log(
                 f"[PROXY] Validation Failed! {server.name} Clock {fmt_vec_compact(server.clock)} "
-                f"< {req_label} {fmt_vec_compact(req_vec)}"
+                f"does not cover {req_label} {fmt_vec_compact(req_vec)}"
             )
             self._sync_server(server, required, guarantee, label=label)
             val, server_clock = server.execute_read(key)
@@ -160,7 +171,7 @@ class SessionProxy:
         if not enforce and (need_ryw or need_mr):
             self.log(
                 f"[{server.name}] Unchecked Stale Read {label} -> Returns {val!r} "
-                f"(Clock {fmt_vec_compact(server_clock)} < Required {fmt_vec_compact(required)})"
+                f"(Clock {fmt_vec_compact(server_clock)} does not cover Required {fmt_vec_compact(required)})"
             )
         else:
             self.log(
@@ -178,8 +189,9 @@ class SessionProxy:
                 continue
             for op in peer.write_log:
                 if target_server.clock[op.origin] < op.vector[op.origin] <= required_vec[op.origin]:
-                    if op.wid not in missing_by_id:
-                        missing_by_id[op.wid] = op
+                    identity = (op.origin, op.vector[op.origin])
+                    if identity not in missing_by_id:
+                        missing_by_id[identity] = op
                         if peer.name not in sources:
                             sources.append(peer.name)
 
@@ -189,7 +201,7 @@ class SessionProxy:
             )
 
         ordered_ops = sorted(missing_by_id.values(), key=lambda op: (sum(op.vector), op.origin))
-        wids = ", ".join(op.wid for op in ordered_ops)
+        wids = ", ".join(f"{op.wid}@S{op.origin + 1}#{op.vector[op.origin]}" for op in ordered_ops)
         srcs = ", ".join(sources)
         self.log(f"[PROXY] Fetching missing Write Set {wids} from {srcs} -> Applying to {target_server.name}...")
         for op in ordered_ops:
@@ -197,5 +209,5 @@ class SessionProxy:
 
         if not vec_ge(target_server.clock, required_vec):
             raise RuntimeError(
-                f"Sync incomplete: {target_server.name} clock {target_server.clock} < {required_vec}"
+                f"Sync incomplete: {target_server.name} clock {target_server.clock} does not cover {required_vec}"
             )

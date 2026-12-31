@@ -2,8 +2,8 @@
 [CLIENT] Write W1 (Profile Name = 'Alice') -> Sent to Server S1
 [S1] Write ACK | Client V_write updated to (1, 0, 0)
 [SYSTEM] Routing Client Read R1 to Server S2... S2 Clock = (0, 0, 0)
-[PROXY] Validation Failed! S2 Clock (0,0,0) < Client V_write (1,0,0)
-[PROXY] Fetching missing Write Set W1 from S1 -> Applying to S2...
+[PROXY] Validation Failed! S2 Clock (0,0,0) does not cover Client V_write (1,0,0)
+[PROXY] Fetching missing Write Set W1@S1#1 from S1 -> Applying to S2...
 [S2] State Updated to (1, 0, 0) | Read R1 Executed -> Returns 'Alice'
 [CLIENT] Read-Your-Writes Guarantee Preserved! Client V_read = (1, 0, 0)
 
@@ -11,8 +11,8 @@
 [SYSTEM] Routing Client Read R1 to Server S1... S1 Clock = (2, 0, 0)
 [S1] Validation OK | Read R1 Executed -> Returns '5 emails (v2)' | Client V_read = (2, 0, 0)
 [SYSTEM] Routing Client Read R2 to Server S3... S3 Clock = (1, 0, 0)
-[PROXY] Validation Failed! S3 Clock (1,0,0) < Client V_read (2,0,0)
-[PROXY] Fetching missing Write Set W2 from S1 -> Applying to S3...
+[PROXY] Validation Failed! S3 Clock (1,0,0) does not cover Client V_read (2,0,0)
+[PROXY] Fetching missing Write Set W2@S1#2 from S1 -> Applying to S3...
 [S3] State Updated to (2, 0, 0) | Read R2 Executed -> Returns '5 emails (v2)'
 [CLIENT] Monotonic Reads Guarantee Preserved! Client V_read = (2, 0, 0)
 
@@ -20,11 +20,24 @@
 [CLIENT] Write W1 (password = 'new-pass-2026') -> Sent to Server S1
 [S1] Write ACK | Client V_write updated to (1, 0, 0)
 [SYSTEM] Routing Client Read R_no_proxy to Server S2... S2 Clock = (0, 0, 0)
-[S2] Unchecked Stale Read R_no_proxy -> Returns None (Clock (0,0,0) < Required (1,0,0))
+[S2] Unchecked Stale Read R_no_proxy -> Returns None (Clock (0,0,0) does not cover Required (1,0,0))
 Without proxy: S2 returned None (Read-Your-Writes violated!)
 [SYSTEM] Routing Client Read R_with_proxy to Server S3... S3 Clock = (0, 0, 0)
-[PROXY] Validation Failed! S3 Clock (0,0,0) < Client V_write (1,0,0)
-[PROXY] Fetching missing Write Set W1 from S1 -> Applying to S3...
+[PROXY] Validation Failed! S3 Clock (0,0,0) does not cover Client V_write (1,0,0)
+[PROXY] Fetching missing Write Set W1@S1#1 from S1 -> Applying to S3...
 [S3] State Updated to (1, 0, 0) | Read R_with_proxy Executed -> Returns 'new-pass-2026'
 [CLIENT] Read-Your-Writes Guarantee Preserved! Client V_read = (1, 0, 0)
 With proxy: S3 recovered and returned 'new-pass-2026'
+
+4. Repeated write labels across replicas
+[CLIENT] Write W1 (draft = 'v1') -> Sent to Server S1
+[S1] Write ACK | Client V_write updated to (1, 0, 0)
+[CLIENT] Write W1 (draft = 'v2') -> Sent to Server S2
+[PROXY] Fetching missing Write Set W1@S1#1 from S1 -> Applying to S2...
+[S2] Write ACK | Client V_write updated to (1, 1, 0)
+[SYSTEM] Routing Client Read R1 to Server S3... S3 Clock = (0, 0, 0)
+[PROXY] Validation Failed! S3 Clock (0,0,0) does not cover Client V_write (1,1,0)
+[PROXY] Fetching missing Write Set W1@S1#1, W1@S2#1 from S1, S2 -> Applying to S3...
+[S3] State Updated to (1, 1, 0) | Read R1 Executed -> Returns 'v2'
+[CLIENT] Read-Your-Writes Guarantee Preserved! Client V_read = (1, 1, 0)
+After two writes labelled W1: S3 returns 'v2', clock=[1, 1, 0]

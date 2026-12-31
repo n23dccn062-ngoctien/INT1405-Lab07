@@ -26,7 +26,7 @@ class SessionProxyTest(unittest.TestCase):
         self.assertEqual(clk, [1, 0, 0])
         self.assertEqual(self.proxy.v_read, [1, 0, 0])
         self.assertEqual(self.cluster.get_server(2).clock, [1, 0, 0])
-        self.assertTrue(any("Validation Failed! S2 Clock (0,0,0) < Client V_write (1,0,0)" in l for l in self.logs))
+        self.assertTrue(any("Validation Failed! S2 Clock (0,0,0) does not cover Client V_write (1,0,0)" in l for l in self.logs))
 
     def test_monotonic_reads_across_replicas(self):
         writer = SessionProxy(self.cluster, log=lambda _: None)
@@ -74,3 +74,42 @@ class SessionProxyTest(unittest.TestCase):
         self.proxy.v_read = [1, 0, 0]
         with self.assertRaises(RuntimeError):
             self.proxy.read("k", target=2, label="R_fail", enforce=True)
+
+    def test_reused_labels_and_session_writes_across_servers(self):
+        self.proxy.write("k", "first", target=1)
+        self.proxy.write("k", "second", target=2)
+        self.proxy.write("other", "third", target=2)
+        self.assertEqual(self.proxy.read("k", target=3), ("second", [1, 2, 0]))
+        self.assertEqual(self.proxy.read("other", target=3)[0], "third")
+        self.assertEqual(len(self.cluster.get_server(3).write_log), 3)
+
+    def test_concurrent_writes_converge_in_either_order(self):
+        s1, s2, s3 = self.cluster.servers.values()
+        _, _, a = s1.execute_write("k", "A")
+        _, _, b = s2.execute_write("k", "B")
+        s1.apply_write_op(b)
+        s2.apply_write_op(a)
+        s3.apply_write_op(b)
+        s3.apply_write_op(a)
+        self.assertFalse(s3.apply_write_op(b))
+        for server in (s1, s2, s3):
+            self.assertEqual(server.execute_read("k"), ("B", [1, 1, 0]))
+
+    def test_out_of_order_dependency_leaves_replica_unchanged(self):
+        first = self.proxy.write("a", 1)
+        second = self.proxy.write("b", 2, target=2)
+        target = self.cluster.get_server(3)
+        with self.assertRaisesRegex(ValueError, "dependencies"):
+            target.apply_write_op(second)
+        self.assertEqual(target.clock, [0, 0, 0])
+        self.assertEqual(target.store, {})
+        target.apply_write_op(first)
+        target.apply_write_op(second)
+        self.assertEqual(target.store, {"a": 1, "b": 2})
+
+    def test_incomparable_clock_fetches_missing_origin(self):
+        self.proxy.write("x", "mine", target=1)
+        peer = SessionProxy(self.cluster, log=lambda _: None)
+        peer.write("y", "theirs", target=2)
+        self.assertEqual(self.proxy.read("x", target=2), ("mine", [1, 1, 0]))
+        self.assertEqual(self.cluster.get_server(2).store["y"], "theirs")

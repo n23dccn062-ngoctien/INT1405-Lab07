@@ -1,12 +1,16 @@
+test_concurrent_writes_converge_in_either_order (test_lab07.SessionProxyTest.test_concurrent_writes_converge_in_either_order) ... ok
+test_incomparable_clock_fetches_missing_origin (test_lab07.SessionProxyTest.test_incomparable_clock_fetches_missing_origin) ... ok
 test_missing_write_sets_raises_runtime_error (test_lab07.SessionProxyTest.test_missing_write_sets_raises_runtime_error) ... ok
 test_monotonic_reads_across_replicas (test_lab07.SessionProxyTest.test_monotonic_reads_across_replicas) ... ok
 test_multi_hop_causal_chain_sync (test_lab07.SessionProxyTest.test_multi_hop_causal_chain_sync) ... ok
+test_out_of_order_dependency_leaves_replica_unchanged (test_lab07.SessionProxyTest.test_out_of_order_dependency_leaves_replica_unchanged) ... ok
 test_read_your_writes_recovery (test_lab07.SessionProxyTest.test_read_your_writes_recovery) ... ok
+test_reused_labels_and_session_writes_across_servers (test_lab07.SessionProxyTest.test_reused_labels_and_session_writes_across_servers) ... ok
 test_without_proxy_allows_stale_read (test_lab07.SessionProxyTest.test_without_proxy_allows_stale_read) ... ok
 test_writes_follow_reads_enforcement (test_lab07.SessionProxyTest.test_writes_follow_reads_enforcement) ... ok
 test_vec_ge_and_max (test_lab07.SessionVectorMathTest.test_vec_ge_and_max) ... ok
 
 ----------------------------------------------------------------------
-Ran 7 tests in 0.003s
+Ran 11 tests in 0.001s
 
 OK

@@ -36,6 +36,15 @@ def demo():
 
     assert val1 == "Alice" and val2 == "5 emails (v2)" and stale_val is None and fixed_val == "new-pass-2026"
 
+    print("\n4. Repeated write labels across replicas")
+    cluster = ReplicaCluster()
+    session = SessionProxy(cluster)
+    session.write("draft", "v1", target=1)
+    session.write("draft", "v2", target=2)
+    value, clock = session.read("draft", target=3)
+    print(f"After two writes labelled W1: S3 returns {value!r}, clock={clock}")
+    assert (value, clock) == ("v2", [1, 1, 0])
+
 
 if __name__ == "__main__":
     demo()
