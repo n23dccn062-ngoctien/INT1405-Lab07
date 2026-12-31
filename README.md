@@ -44,7 +44,7 @@ flowchart LR
     P -->|Route Read R1| S2["Replica S2<br/>Clock (0,0,0)"]
     S2 -.->|"Validation Failed: (0,0,0) < (1,0,0)"| P
     P -->|Fetch missing Write Set W1| S1
-    P -->|Apply W1 -> Updated (1,0,0)| S2
+    P -->|"Apply W1, Clock (1,0,0)"| S2
     P -.->|Peer S3| S3["Replica S3"]
 ```
 
