@@ -12,6 +12,8 @@
 | Email | n23dccn062@student.ptithcm.edu.vn |
 | Giảng viên | Lê Hà Thanh |
 
+**[Bài làm câu hỏi cuối Lecture 07 (PDF)](Cau_hoi_lecture07.pdf)**
+
 ## 1. Đề bài chương 7
 
 **Lecture 07: Consistency Models in Distributed Systems** (slide 37–38, *Practical Lab Specifications: Client-Centric Session Proxy*). Xây dựng **Client-Centric Consistency Session Proxy** đặt giữa ứng dụng client và 3 máy chủ bản sao (`S1`, `S2`, `S3`):
