@@ -1,42 +1,55 @@
-# Lab 07 · Session Proxy cho tính nhất quán phía Client
+# BÀI TẬP 07 – CLIENT-CENTRIC SESSION PROXY SIMULATOR
 
-| Thông tin | Nội dung |
+## 1. Thông tin chung
+
+| Mục | Thông tin |
 |---|---|
-| Trường | Học viện Công nghệ Bưu chính Viễn thông - Phân viện Thành phố Hồ Chí Minh |
+| Trường | Học viện Công nghệ Bưu chính Viễn thông – Phân viện Thành phố Hồ Chí Minh |
 | Khoa | Công nghệ Thông tin 2 |
-| Học phần | INT1405 Hệ thống Phân tán |
-| Nhóm học phần | Nhóm 2 |
-| Sinh viên | Trần Ngọc Tiến |
-| MSSV | N23DCCN062 |
+| Học phần | INT1405 – Hệ thống Phân tán (Nhóm 2) |
+| Giảng viên hướng dẫn | Lê Hà Thanh |
+| Họ và tên | Trần Ngọc Tiến |
+| Mã sinh viên | N23DCCN062 |
 | Lớp | D23CQCNPM01-N |
-| Email | n23dccn062@student.ptithcm.edu.vn |
-| Giảng viên | Lê Hà Thanh |
+| Email trường | n23dccn062@student.ptithcm.edu.vn |
 
 **[Bài làm câu hỏi cuối Lecture 07 (PDF)](Cau_hoi_lecture07.pdf)**
 
-## 1. Đề bài chương 7
+## 2. Mô tả bài tập
 
-Lecture 07, slide 37–38 (*Client-Centric Consistency Session Proxy*). Xây dựng một Session Proxy nằm giữa ứng dụng client và 3 máy chủ bản sao (`S1`, `S2`, `S3`) để giữ các đảm bảo nhất quán cho cùng một phiên làm việc của người dùng:
+### Đề bài gốc
 
-1. Proxy lưu và cập nhật hai vector phiên là `V_read` và `V_write`.
-2. Cài đặt cơ chế đảm bảo **Monotonic Reads** và **Read-Your-Writes** khi client chuyển qua lại giữa các bản sao có độ trễ khác nhau.
-3. Chứng minh proxy biết tạm dừng yêu cầu đọc và kéo các bản ghi còn thiếu (*write sets*) từ bản sao khác nếu bản sao được chọn đang bị lạc hậu.
+> Lecture 07, slide 37–38, *Practical Lab Specifications: Client-Centric Session Proxy*
+>
+> Architecture & Core Technical Task:
+> Client proxy between client apps and 3 replicated stores (`S1`, `S2`, `S3`) tracking session vectors (`V_read`, `V_write`).
+>
+> Key Deliverables:
+> - Proxy & replica simulator code.
+> - Stale-replica recovery trace.
+> - Design report.
+>
+> 1. Proxy theo dõi cặp vector phiên `V_read` và `V_write` của client.
+> 2. Cài đặt cơ chế đảm bảo **Monotonic Reads** và **Read-Your-Writes** khi client chuyển đổi giữa các bản sao `S1`, `S2`, `S3`.
+> 3. Mô phỏng độ trễ/lệch trạng thái giữa các bản sao và kiểm chứng proxy biết chặn yêu cầu để tải các bản ghi (*write sets*) còn thiếu khi bị chuyển sang bản sao lạc hậu.
 
-## 2. Cài đặt và chạy thử
+### Diễn giải và mục tiêu
 
-Cài [Python 3.10 trở lên](https://www.python.org/downloads/). Chương trình chạy hoàn toàn bằng thư viện chuẩn.
+Trong hệ thống lưu trữ nhất quán cuối cùng (*Eventual Consistency*), một người dùng di động có thể ghi dữ liệu ở bản sao `S1` rồi ngay sau đó bị bộ cân bằng tải chuyển sang đọc ở bản sao `S2` chưa kịp đồng bộ. Bài thực hành xây dựng một Session Proxy nằm giữa ứng dụng và cụm 3 bản sao (`S1`, `S2`, `S3`), dùng hai vector `V_read`, `V_write` để phát hiện bản sao lạc hậu và đồng bộ bù ngay tại chỗ trước khi trả dữ liệu cho client.
 
-```sh
-git clone https://github.com/n23dccn062-ngoctien/INT1405-Lab07.git
-cd INT1405-Lab07
-```
+## 3. Cơ sở lý thuyết
 
-| Mục đích | Windows | macOS và Linux |
-|---|---|---|
-| Chạy mô phỏng | `py demo.py` | `python3 demo.py` |
-| Chạy kiểm thử | `py -m unittest -v` | `python3 -m unittest -v` |
+| Khái niệm | Vai trò trong bài |
+|---|---|
+| Session Vectors (`V_read`, `V_write`) | `V_read` ghi nhận phiên bản mới nhất client đã đọc; `V_write` ghi nhận các thao tác ghi mà client đã thực hiện trong phiên. |
+| Read-Your-Writes (`S_clock >= V_write`) | Bảo đảm thao tác đọc sau luôn thấy kết quả của mọi thao tác ghi trước đó do chính client thực hiện (tránh lỗi đổi mật khẩu xong không đăng nhập được). |
+| Monotonic Reads (`S_clock >= V_read`) | Bảo đảm khi chuyển sang bản sao khác, client không bao giờ đọc được dữ liệu cũ hơn phiên bản mình vừa xem trước đó (tránh lỗi email biến mất khi tải lại trang). |
+| Writes-Follow-Reads (`S_clock >= V_read`) | Tùy chọn `enforce_wfr=True` bảo đảm thao tác ghi phản hồi luôn thực hiện trên bản sao đã có dữ liệu nguồn mà client đọc trước đó. |
+| Write-Set Recovery (`_sync_server`) | Khi bản sao đích có `S_clock < required`, proxy chặn tạm lệnh đọc, tìm các `WriteOp` còn thiếu từ bản sao ngang hàng và áp dụng theo thứ tự nhân quả. |
 
-## 3. Cách em tổ chức Session Proxy và cụm bản sao
+## 4. Thiết kế kiến trúc hệ thống
+
+### Sơ đồ kiến trúc
 
 ```mermaid
 flowchart LR
@@ -49,37 +62,114 @@ flowchart LR
     P -.->|Peer S3| S3["Replica S3"]
 ```
 
-Trong [session_proxy.py](session_proxy.py), em chia hệ thống thành cụm `ReplicaCluster` (gồm 3 `ReplicaServer` là `S1`, `S2`, `S3`) và lớp `SessionProxy`:
+### Trình tự khôi phục bản sao lạc hậu khi đọc
 
-- Mỗi `ReplicaServer` giữ đồng hồ vector 3 phần tử `clock`, từ điển dữ liệu `store` và danh sách các thao tác đã thực thi `write_log` (`WriteOp`). Hàm `propagate(src, dst)` dùng để giả lập việc đồng bộ bất đồng bộ bị trễ giữa các server.
-- `SessionProxy` lưu `v_read` và `v_write` cho phiên của client. Mỗi lần `write()` xong ở một server, proxy cập nhật `v_write` bằng phép lấy `max` từng phần tử với đồng hồ của server đó. Trước khi `read()` ở server đích, proxy so sánh `server.clock` với cả `v_write` (để giữ Read-Your-Writes) lẫn `v_read` (để giữ Monotonic Reads).
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant P as Session Proxy
+    participant S1 as Replica S1
+    participant S2 as Replica S2
+    C->>P: Write W1 (Profile Name = 'Alice')
+    P->>S1: execute_write -> Clock (1,0,0)
+    S1-->>P: Write ACK -> V_write = (1,0,0)
+    C->>P: Read R1 (định tuyến tới S2)
+    P->>S2: Kiểm tra S2 Clock (0,0,0) < V_write (1,0,0)
+    P->>S1: Kéo Write Set W1 còn thiếu
+    P->>S2: apply_write_op(W1) -> S2 Clock = (1,0,0)
+    S2-->>P: Trả về 'Alice', cập nhật V_read = (1,0,0)
+    P-->>C: Read-Your-Writes Guarantee Preserved
+```
 
-## 4. Cách xử lý khi gặp bản sao lạc hậu
+| Thành phần | Mã nguồn | Trách nhiệm |
+|---|---|---|
+| Phép toán vector | `session_proxy.py` (`vec_ge`, `vec_max`) | So sánh điều kiện từng thành phần (`S_clock >= required`) và gộp `max` cho `V_read`, `V_write`. |
+| Thao tác ghi | `WriteOp` | Lưu `wid`, replica gốc `origin`, vector timestamp `vector`, `key`, `value`. |
+| Máy chủ bản sao & cụm | `ReplicaServer`, `ReplicaCluster` | Quản lý đồng hồ vector 3 phần tử `clock`, `store`, `write_log` và lan truyền trễ `propagate(src, dst)`. |
+| Proxy phiên làm việc | `SessionProxy` | Giữ `v_read`, `v_write`, thực thi `write()`, `read()` (có hoặc không có `enforce`) và `_sync_server()`. |
 
-| Đảm bảo phiên | Điều kiện cần ở server | Tình huống lỗi nếu tắt proxy | Cách proxy khắc phục |
-|---|---|---|---|
-| Read-Your-Writes | `S_clock >= V_write` | Ghi mật khẩu hoặc tên mới trên `S1`, chuyển ngay sang `S2` đọc lại bị ra `None`. | Phát hiện `S2 (0,0,0) < V_write (1,0,0)`, kéo `W1` từ `S1` sang `S2` rồi mới đọc. |
-| Monotonic Reads | `S_clock >= V_read` | Đọc được `5 emails (v2)` trên `S1`, tải lại trang bị chuyển sang `S3` mới chỉ có bản `v1`. | Phát hiện `S3 (1,0,0) < V_read (2,0,0)`, kéo `W2` từ `S1` sang `S3` để không đọc thụt lùi. |
-| Writes-Follow-Reads | `S_clock >= V_read` trước khi ghi | Gửi bình luận trả lời trên `S2` khi `S2` chưa nhận được bài viết gốc đã đọc từ `S1`. | Tùy chọn `enforce_wfr=True` giúp đồng bộ bài gốc sang `S2` trước khi ghi phản hồi. |
+## 5. Thiết kế cơ chế kiểm tra và đồng bộ bù
 
-Khi cần đồng bộ bù, hàm `_sync_server` duyệt nhật ký `write_log` trên các server ngang hàng để tìm các `WriteOp` mà server đích chưa có, sắp xếp theo tổng vector để giữ đúng thứ tự nhân quả rồi áp dụng vào server đích. Sau khi đọc thành công, proxy cập nhật lại `v_read = vec_max(v_read, server_clock)`.
+Với hai vector `v_read` và `v_write` dài 3 phần tử ứng với `S1`, `S2`, `S3`:
 
-## 5. Kết quả chạy thử
+1. **Khi `write(key, value, target)`:** Server đích tăng thành phần đồng hồ riêng của nó (`clock[idx] += 1`), lưu `WriteOp` vào `write_log` và trả `server_clock`. Proxy cập nhật `v_write = vec_max(v_write, server_clock)`.
+2. **Khi `read(key, target, enforce=True)`:**
+   - Proxy tính `required = vec_max(v_read, v_write)` và kiểm tra từng điều kiện `vec_ge(server.clock, v_write)` (Read-Your-Writes) và `vec_ge(server.clock, v_read)` (Monotonic Reads).
+   - Nếu bản sao đích thỏa mãn, proxy đọc thẳng và cập nhật `v_read = vec_max(v_read, server_clock)`.
+   - Nếu bản sao đích lạc hậu, proxy in cảnh báo `[PROXY] Validation Failed!`, tìm trên các peer mọi `WriteOp` thỏa `target.clock[op.origin] < op.vector[op.origin] <= required[op.origin]`, sắp xếp theo `(sum(op.vector), op.origin)` để giữ đúng thứ tự nhân quả rồi mới áp dụng lên server đích trước khi đọc.
 
-Trong [demo.py](demo.py), em chạy 3 kịch bản nối tiếp (bản ghi đầy đủ ở [demo_trace.txt](results/demo_trace.txt)):
+## 6. Công nghệ sử dụng
 
-1. **Read-Your-Writes & Monotonic Reads:** Client ghi `Profile Name = 'Alice'` lên `S1` rồi đọc ở `S2` đang trống `(0,0,0)`; proxy chặn lại, kéo `W1` từ `S1` sang `S2` và trả về `'Alice'`. Ở phần tiếp theo, client đọc `'5 emails (v2)'` từ `S1` (`V_read = (2, 0, 0)`) rồi chuyển sang `S3` mới có `(1, 0, 0)`; proxy phát hiện thiếu `W2`, đồng bộ từ `S1` và giữ nguyên được kết quả `'5 emails (v2)'`.
+- **Python 3.10+ (thư viện chuẩn):** `dataclasses`, `unittest`.
+- **GitHub Actions:** Kiểm thử tự động trên macOS qua `.github/workflows/macos.yml`.
 
-![Kết quả đảm bảo Read-Your-Writes và Monotonic Reads](screenshots/01_session_proxy_trace.png)
+## 7. Cấu trúc thư mục
 
-2. **So sánh khi tắt và bật proxy:** Khi đặt `enforce=False`, client vừa đổi mật khẩu trên `S1` xong đọc ở `S2` bị trả về `None`; khi bật proxy lại trên `S3`, hệ thống tự kéo `W1` và trả đúng `'new-pass-2026'`.
+```text
+INT1405-Lab07/
+├── session_proxy.py         # ReplicaCluster, ReplicaServer, SessionProxy và logic vector
+├── demo.py                  # Chạy 3 kịch bản Read-Your-Writes, Monotonic Reads và so sánh
+├── test_lab07.py            # 7 kiểm thử logic vector, proxy và chuỗi đồng bộ
+├── results/
+│   ├── demo_trace.txt       # Nhật ký chạy demo.py
+│   └── unit_tests.txt       # Nhật ký chạy 7 kiểm thử
+├── screenshots/             # 3 ảnh chụp màn hình nền đen chữ trắng
+├── Cau_hoi_lecture07.pdf    # Bài làm câu hỏi cuối Lecture 07
+├── .github/workflows/macos.yml
+└── README.md
+```
 
-![So sánh khi tắt và bật proxy](screenshots/02_proxy_comparison.png)
+## 8. Hướng dẫn cài đặt
 
-## 6. Kiểm thử và giới hạn mô phỏng
+Cài đặt [Python 3.10 trở lên](https://www.python.org/downloads/). Chương trình chỉ dùng thư viện chuẩn, không cần cài thư viện bên ngoài.
 
-Em kiểm tra lại bằng [7 unit test](test_lab07.py) cho các phép tính vector, Read-Your-Writes, Monotonic Reads, tắt proxy bị đọc cũ, chuỗi cập nhật nối tiếp `S1 -> S2 -> S3`, Writes-Follow-Reads và trường hợp báo lỗi khi không tìm thấy bản ghi bù trên các peer. Cả 7 test đều đạt ([unit_tests.txt](results/unit_tests.txt) · [Workflow macOS](.github/workflows/macos.yml)).
+```sh
+git clone https://github.com/n23dccn062-ngoctien/INT1405-Lab07.git
+cd INT1405-Lab07
+```
+
+## 9. Hướng dẫn chạy chương trình
+
+| Mục đích | Windows | macOS và Linux |
+|---|---|---|
+| Chạy toàn bộ mô phỏng | `py demo.py` | `python3 demo.py` |
+| Chạy kiểm thử | `py -m unittest -v` | `python3 -m unittest -v` |
+
+## 10. Kết quả thực nghiệm
+
+### Kịch bản 1 & 2. Thực thi Read-Your-Writes và Monotonic Reads
+
+1. **Read-Your-Writes (`S1 -> S2`):** Client ghi `Profile Name = 'Alice'` vào `S1` khiến `V_write` lên `(1, 0, 0)`. Khi đọc chuyển sang `S2` đang có clock `(0, 0, 0)`, proxy báo `S2 Clock (0,0,0) < Client V_write (1,0,0)`, kéo `W1` từ `S1` sang `S2` và trả về `'Alice'`.
+2. **Monotonic Reads (`S1 -> S3`):** Một phiên khác ghi `W1` (đã lan sang `S3`) và `W2` (chỉ có trên `S1`). Client đọc `'5 emails (v2)'` từ `S1` nên `V_read = (2, 0, 0)`. Khi chuyển sang `S3` có clock `(1, 0, 0)`, proxy phát hiện `S3 Clock (1,0,0) < Client V_read (2,0,0)`, tải bổ sung `W2` từ `S1` giúp `S3` đạt `(2, 0, 0)` và vẫn trả về `'5 emails (v2)'`.
+
+![Trace Read-Your-Writes và Monotonic Reads](screenshots/01_session_proxy_trace.png)
+
+### Kịch bản 3. So sánh khi tắt và bật Proxy
+
+Khi tắt kiểm tra (`enforce=False`), client vừa cập nhật mật khẩu `'new-pass-2026'` ở `S1` xong đọc ở `S2` bị trả về `None`. Khi bật lại proxy trên `S3` cũng đang có clock `(0, 0, 0)`, proxy chặn lại, kéo `W1` từ `S1` và trả đúng `'new-pass-2026'`.
+
+![So sánh khi tắt và bật Session Proxy](screenshots/02_proxy_comparison.png)
+
+### Kết quả unittest
 
 ![Kết quả kiểm thử](screenshots/03_unit_tests.png)
 
-Mô phỏng chạy trong một tiến trình để tập trung vào luồng đối chiếu vector `V_read`, `V_write` và đồng bộ write set, chưa tách các server thành tiến trình mạng riêng và dữ liệu chỉ giữ trên RAM.
+## 11. Kiểm thử và xử lý ngoại lệ
+
+Bộ [7 kiểm thử](test_lab07.py) đạt toàn bộ trong `0.003s` ([log kiểm thử](results/unit_tests.txt) · [Workflow macOS](.github/workflows/macos.yml)):
+
+| Mã | Nội dung kiểm thử | Mong đợi | Trạng thái |
+|---|---|---|---|
+| TC01 | Kiểm tra `vec_ge` và `vec_max` | Trả đúng quan hệ `>=` và vector hợp nhất | Đạt |
+| TC02 | Read-Your-Writes khi chuyển từ `S1` sang `S2` trống | Proxy đồng bộ `W1`, nâng `S2` lên `(1,0,0)` và trả `'Alice'` | Đạt |
+| TC03 | Monotonic Reads khi chuyển từ `S1 (2,0,0)` sang `S3 (1,0,0)` | Proxy đồng bộ `W2`, không đọc thụt lùi về bản cũ | Đạt |
+| TC04 | Tắt proxy (`enforce=False`) đọc ở `S2` lạc hậu | Trả về `None` và giữ clock `(0,0,0)` | Đạt |
+| TC05 | Chuỗi nhân quả nhiều bước (`W1` ở `S1` -> `S2` -> `W2` ở `S2` -> đọc ở `S3` trống) | Proxy thu thập cả `W1, W2` theo thứ tự và trả `'step-2'` | Đạt |
+| TC06 | Writes-Follow-Reads (`enforce_wfr=True`) trên `S2` trước khi ghi phản hồi | `S2` nhận đủ `W1` trước khi ghi `W2`, clock đạt `[1,1,0]` | Đạt |
+| TC07 | Yêu cầu vector vượt trạng thái của tất cả peer hiện có | Ném `RuntimeError` báo thiếu write set | Đạt |
+
+*Giới hạn mô phỏng:* Các bản sao `S1`, `S2`, `S3` chạy trong cùng bộ nhớ tiến trình để làm rõ logic đối chiếu vector phiên và đồng bộ bù; trong triển khai phân tán thực tế, client gửi cặp vector kèm header RPC và các server tự trao đổi bản ghi qua mạng.
+
+## 12. Kết luận
+
+Nhờ duy trì cặp vector `V_read` và `V_write` ngay tại Session Proxy, hệ thống tách được vấn đề nhất quán của một phiên người dùng ra khỏi giao thức đồng bộ nền chậm trễ giữa các bản sao. Khi chuyển sang bản sao lạc hậu, proxy chỉ cần kéo đúng tập `WriteOp` còn thiếu từ các bản sao ngang hàng để khôi phục cả hai đảm bảo **Read-Your-Writes** và **Monotonic Reads**, giữ trải nghiệm liền mạch cho client mà không phải khóa đồng bộ toàn cụm ở mọi thao tác.
